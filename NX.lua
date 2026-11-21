@@ -2,14 +2,29 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
+local MarketplaceService = game:GetService("MarketplaceService")
+local TextService = game:GetService("TextService")
+local nameCache = {}
 local LocalPlayer = Players.LocalPlayer
 local MAX_ENTRIES = 120
 local TOGGLE_KEY = Enum.KeyCode.RightControl
 local BG_TRANSPARENCY = 0.7
 local SPAM_COOLDOWN = 0.25
 local parent = (gethui and gethui()) or CoreGui
-local old = parent:FindFirstChild("NX_Log")
-if old then old:Destroy() end
+local env = (getgenv and getgenv()) or _G
+if env.NX_LOG_CLEANUP then
+	pcall(env.NX_LOG_CLEANUP)
+	env.NX_LOG_CLEANUP = nil
+end
+for _, p in ipairs({ parent, CoreGui }) do
+	local old = p:FindFirstChild("NX_Log")
+	if old then old:Destroy() end
+end
+local conns = {}
+local function track(c)
+	table.insert(conns, c)
+	return c
+end
 local gui = Instance.new("ScreenGui")
 gui.Name = "NX_Log"
 gui.ResetOnSpawn = false
@@ -19,13 +34,18 @@ pcall(function()
 	if syn and syn.protect_gui then syn.protect_gui(gui) end
 end)
 gui.Parent = parent
+env.NX_LOG_CLEANUP = function()
+	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+	table.clear(conns)
+	if gui then gui:Destroy() end
+end
 local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
 local function tween(obj, t, props, style, dir)
 	local tw = TweenService:Create(obj, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
 	tw:Play()
 	return tw
 end
-local W, H = 500, 340
+local W, H = 640, 360
 local main = Instance.new("Frame")
 main.Size = UDim2.fromOffset(W, H)
 main.Position = UDim2.new(1, -W - 20, 0.5, -H / 2)
@@ -44,7 +64,7 @@ top.Size = UDim2.new(1, 0, 0, 30)
 top.BackgroundTransparency = 1
 top.Parent = main
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -190, 1, 0)
+title.Size = UDim2.new(1, -280, 1, 0)
 title.Position = UDim2.fromOffset(10, 0)
 title.BackgroundTransparency = 1
 title.Text = "NX_ LOG"
@@ -161,6 +181,29 @@ local function notify(btn, text)
 		if btn.Parent then btn.Text = orig end
 	end)
 end
+local copyAllBtn = makeBtn("COPY ALL", 66, 20, top)
+copyAllBtn.Position = UDim2.new(1, -204, 0, 5)
+copyAllBtn.MouseButton1Click:Connect(function()
+	local filterName = ({ All = "ALL", Local = "ONLY LOCAL", Others = "EXCEPT LOCAL" })[filter] or filter
+	local lines, n = {}, 0
+	for _, e in ipairs(entries) do
+		if matches(e) then
+			n += 1
+			local i = e.info
+			table.insert(lines, ("#%d  [%s]  %s%s  (x%d)"):format(n, e.time, i.owner, i.animName ~= "" and ("  •  " .. i.animName) or "", e.count))
+			table.insert(lines, "    id:    " .. i.animId)
+			if i.assetName then table.insert(lines, "    asset: " .. i.assetName) end
+			table.insert(lines, "    info:  " .. (i.extra or ""))
+			table.insert(lines, "")
+		end
+	end
+	local header = ("-- NX_LOG  |  section: %s  |  search: %s  |  found: %d"):format(filterName, searchText ~= "" and searchText or "-", n)
+	local text = header .. "\n\n" .. table.concat(lines, "\n")
+	local ok = pcall(function()
+		(setclipboard or toclipboard or set_clipboard)(text)
+	end)
+	notify(copyAllBtn, ok and ("OK " .. n) or "ERR")
+end)
 local function getLocalAnimator()
 	local char = LocalPlayer.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -180,10 +223,18 @@ local function fmtLine(time, owner, name)
 	end
 	return ("[%s] %s  •  %s"):format(time, owner, name)
 end
+local function buildSearch(entry)
+	local i = entry.info
+	return (i.owner .. " " .. i.animName .. " " .. i.animId .. " " .. (i.assetName or "") .. " " .. (i.extra or "")):lower()
+end
 local function refreshText(entry)
 	local i = entry.info
 	entry.line1.Text = fmtLine(entry.time, i.owner, i.animName)
+	entry.line2.Text = i.animId .. (i.assetName and ("  •  " .. i.assetName) or "")
+	entry.line3.Text = i.extra or ""
 	entry.badge.Text = "x" .. entry.count
+	entry.search = buildSearch(entry)
+	if entry.relayout then entry.relayout() end
 end
 local function addLog(info)
 	local existing = byKey[info.key]
@@ -191,6 +242,7 @@ local function addLog(info)
 		existing.count += 1
 		existing.time = os.date("%H:%M:%S")
 		existing.info.track = info.track
+		existing.info.extra = info.extra
 		refreshText(existing)
 		existing.row.BackgroundTransparency = 0.6
 		tween(existing.row, 0.4, { BackgroundTransparency = 0.92 })
@@ -204,32 +256,51 @@ local function addLog(info)
 	row.BorderSizePixel = 0
 	row.LayoutOrder = order
 	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 5)
-	local line1 = Instance.new("TextLabel")
-	line1.Size = UDim2.new(1, -255, 0, 18)
-	line1.Position = UDim2.fromOffset(6, 2)
-	line1.BackgroundTransparency = 1
-	line1.Text = fmtLine(os.date("%H:%M:%S"), info.owner, info.animName)
-	line1.TextColor3 = WHITE
-	line1.TextXAlignment = Enum.TextXAlignment.Left
-	line1.TextTruncate = Enum.TextTruncate.AtEnd
-	line1.Font = Enum.Font.GothamMedium
-	line1.TextSize = 12
-	line1.TextTransparency = 1
-	line1.Parent = row
-	local line2 = line1:Clone()
-	line2.Position = UDim2.fromOffset(6, 19)
-	line2.Text = info.animId
-	line2.Font = Enum.Font.Code
-	line2.TextSize = 11
-	line2.Size = UDim2.new(1, -205, 0, 18)
-	line2.Parent = row
-	local line3 = line2:Clone()
-	line3.Position = UDim2.fromOffset(6, 35)
-	line3.Text = info.extra or ""
-	line3.Parent = row
+	local TEXT_W = W - 20 - 6 - 255 - 6
+	local textHolder = Instance.new("Frame")
+	textHolder.Size = UDim2.new(1, -255, 0, 46)
+	textHolder.Position = UDim2.fromOffset(6, 4)
+	textHolder.BackgroundTransparency = 1
+	textHolder.Parent = row
+	local tl = Instance.new("UIListLayout", textHolder)
+	tl.Padding = UDim.new(0, 1)
+	tl.SortOrder = Enum.SortOrder.LayoutOrder
+	local function mkLine(ord, text, font, size)
+		local l = Instance.new("TextLabel")
+		l.Size = UDim2.new(1, 0, 0, size + 4)
+		l.BackgroundTransparency = 1
+		l.Text = text
+		l.TextColor3 = WHITE
+		l.TextXAlignment = Enum.TextXAlignment.Left
+		l.TextYAlignment = Enum.TextYAlignment.Top
+		l.TextWrapped = true
+		l.TextTruncate = Enum.TextTruncate.None
+		l.Font = font
+		l.TextSize = size
+		l.TextTransparency = 1
+		l.LayoutOrder = ord
+		l.Parent = textHolder
+		return l
+	end
+	local line1 = mkLine(1, fmtLine(os.date("%H:%M:%S"), info.owner, info.animName), Enum.Font.GothamMedium, 12)
+	local line2 = mkLine(2, info.animId, Enum.Font.Code, 11)
+	local line3 = mkLine(3, info.extra or "", Enum.Font.Code, 11)
+	local function relayout()
+		local total = 0
+		for _, l in ipairs({ line1, line2, line3 }) do
+			local ok, sz = pcall(function()
+				return TextService:GetTextSize(l.Text, l.TextSize, l.Font, Vector2.new(TEXT_W, 10000))
+			end)
+			local h = (ok and sz.Y or l.TextSize) + 2
+			l.Size = UDim2.new(1, 0, 0, h)
+			total += h + 1
+		end
+		textHolder.Size = UDim2.new(1, -255, 0, total)
+		row.Size = UDim2.new(1, -6, 0, math.max(54, total + 8))
+	end
 	local badge = Instance.new("TextLabel")
 	badge.Size = UDim2.fromOffset(46, 18)
-	badge.Position = UDim2.new(1, -249, 0, 2)
+	badge.Position = UDim2.new(1, -249, 0.5, -9)
 	badge.BackgroundColor3 = WHITE
 	badge.BackgroundTransparency = 0.85
 	badge.Text = "x1"
@@ -260,11 +331,40 @@ local function addLog(info)
 	end)
 	local entry = {
 		row = row, isLocal = info.isLocal, replay = nil,
-		key = info.key, count = 1, line1 = line1, badge = badge, info = info,
-		search = (info.owner .. " " .. info.animName .. " " .. info.animId):lower(),
+		key = info.key, count = 1, line1 = line1, line2 = line2, line3 = line3, badge = badge, info = info,
+		search = "",
 		time = os.date("%H:%M:%S"),
 	}
+	entry.search = buildSearch(entry)
+	entry.relayout = relayout
+	relayout()
 	byKey[info.key] = entry
+
+	-- pobieranie prawdziwej nazwy assetu z Robloxa
+	local assetId = tonumber(tostring(info.animId):match("%d+"))
+	if assetId then
+		local cached = nameCache[assetId]
+		if cached then
+			info.assetName = cached
+			refreshText(entry)
+		elseif cached == nil then
+			nameCache[assetId] = false
+			task.spawn(function()
+				local ok, res = pcall(function()
+					return MarketplaceService:GetProductInfo(assetId)
+				end)
+				if ok and res and res.Name then
+					nameCache[assetId] = res.Name
+					info.assetName = res.Name
+					if row.Parent then
+						refreshText(entry)
+						applyFilter()
+					end
+				end
+			end)
+		end
+	end
+
 	copyB.MouseButton1Click:Connect(function()
 		local ok = pcall(function()
 			(setclipboard or toclipboard or set_clipboard)(info.animId)
@@ -315,7 +415,7 @@ local lastSeen = {}
 local function hookAnimator(an)
 	if hooked[an] then return end
 	hooked[an] = true
-	an.AnimationPlayed:Connect(function(track)
+	track(an.AnimationPlayed:Connect(function(track)
 		if paused then return end
 		local anim = track.Animation
 		local id = anim and anim.AnimationId or "?"
@@ -332,17 +432,17 @@ local function hookAnimator(an)
 			animId = id,
 			isLocal = isLocal,
 			track = track,
-			extra = ("%.2fs  %s  %s"):format(track.Length, track.Priority.Name, track.Looped and "loop" or "once"),
+			extra = ("%.2fs  %s  %s  spd %.2f"):format(track.Length, track.Priority.Name, track.Looped and "loop" or "once", track.Speed),
 		})
-	end)
+	end))
 	an.Destroying:Connect(function() hooked[an] = nil end)
 end
 for _, d in ipairs(workspace:GetDescendants()) do
 	if d:IsA("Animator") then hookAnimator(d) end
 end
-workspace.DescendantAdded:Connect(function(d)
+track(workspace.DescendantAdded:Connect(function(d)
 	if d:IsA("Animator") then hookAnimator(d) end
-end)
+end))
 clearBtn.MouseButton1Click:Connect(function()
 	for _, e in ipairs(entries) do
 		if e.replay then pcall(function() e.replay:Stop(0) end) end
@@ -371,9 +471,9 @@ local function setVisible(v)
 	end
 end
 closeBtn.MouseButton1Click:Connect(function() setVisible(false) end)
-UserInputService.InputBegan:Connect(function(input, gp)
+track(UserInputService.InputBegan:Connect(function(input, gp)
 	if not gp and input.KeyCode == TOGGLE_KEY then setVisible(not visible) end
-end)
+end))
 do
 	local dragging, startPos, startInput
 	top.InputBegan:Connect(function(i)
@@ -384,11 +484,11 @@ do
 			end)
 		end
 	end)
-	UserInputService.InputChanged:Connect(function(i)
+	track(UserInputService.InputChanged:Connect(function(i)
 		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
 			local d = i.Position - startInput
 			main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 		end
-	end)
+	end))
 end
 setVisible(true)
