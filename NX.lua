@@ -1,18 +1,15 @@
--- NX_ : animation log + player (R6). LocalScript in StarterPlayerScripts
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local Market = game:GetService("MarketplaceService")
 local LP = Players.LocalPlayer
 local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
 local COOLDOWN, KEY = 0.25, Enum.KeyCode.RightControl
-
 local conns, names, creators = {}, {}, {}
 local function on(signal, fn)
 	local c = signal:Connect(fn)
 	table.insert(conns, c)
 	return c
 end
-
 local function make(class, props, parent)
 	local o = Instance.new(class)
 	for k, v in pairs(props) do o[k] = v end
@@ -20,7 +17,6 @@ local function make(class, props, parent)
 	return o
 end
 local function round(o) make("UICorner", {CornerRadius = UDim.new(0, 6)}, o) end
-
 local function text(class, str, x, y, w, h, parent)
 	return make(class, {
 		Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h),
@@ -29,7 +25,6 @@ local function text(class, str, x, y, w, h, parent)
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, parent)
 end
-
 local function button(str, x, y, w, parent, fn)
 	local b = text("TextButton", str, x, y, w, 24, parent)
 	b.BackgroundColor3, b.BackgroundTransparency = BLACK, 0.25
@@ -41,12 +36,10 @@ local function button(str, x, y, w, parent, fn)
 	b.MouseLeave:Connect(function() b.BackgroundColor3, b.TextColor3 = BLACK, WHITE end)
 	return b
 end
-
 local playerGui = LP:WaitForChild("PlayerGui")
 local gui = make("ScreenGui", {Name = "NX_", ResetOnSpawn = false, DisplayOrder = 999})
 pcall(function() gui.Parent = game:GetService("CoreGui") end)
 if not gui.Parent then gui.Parent = playerGui end
-
 local main = make("Frame", {
 	Size = UDim2.fromOffset(680, 470), Position = UDim2.fromScale(0.5, 0.5),
 	AnchorPoint = Vector2.new(0.5, 0.5), ClipsDescendants = true,
@@ -63,11 +56,9 @@ fit()
 make("Frame", {Position = UDim2.fromOffset(12, 40), Size = UDim2.fromOffset(656, 1),
 	BackgroundColor3 = WHITE, BackgroundTransparency = 0.6, BorderSizePixel = 0}, main)
 make("UIStroke", {Color = WHITE, Transparency = 0.4}, main)
-
 local title = text("TextLabel", "NX_", 14, 8, 60, 26, main)
 title.Font, title.TextSize = Enum.Font.GothamBlack, 20
 local countText = text("TextLabel", "0 logs", 80, 9, 200, 26, main)
-
 local function input(hint, x, y, w)
 	local b = text("TextBox", "", x, y, w, 24, main)
 	b.PlaceholderText, b.ClearTextOnFocus = hint, false
@@ -75,20 +66,16 @@ local function input(hint, x, y, w)
 	round(b)
 	return b
 end
-
 local idBox = input("Animation ID...", 12, 48, 380)
 local info = text("TextLabel", "No animation playing", 16, 80, 648, 20, main)
 local timeText = text("TextLabel", "0.00 / 0.00", 16, 102, 648, 20, main)
 local search = input("search...", 412, 132, 256)
-
--- copy: clipboard if there is one, otherwise ID box / Output
 local function copy(str, btn)
 	local old = btn.Text
 	if setclipboard then
 		setclipboard(str)
 		btn.Text = "OK"
 	elseif str:find("\n") then
-		print(str)
 		btn.Text = "OUTPUT"
 	else
 		idBox.Text = str
@@ -98,10 +85,7 @@ local function copy(str, btn)
 	end
 	task.delay(0.8, function() btn.Text = old end)
 end
-
--- player
 local current, currentId, looping, run = nil, nil, false, 0
-
 local function stop()
 	run += 1
 	if current then
@@ -112,7 +96,6 @@ local function stop()
 	currentId = nil
 	timeText.Text = "0.00 / 0.00"
 end
-
 local function play(raw)
 	local id = tostring(raw):match("%d+")
 	if not id then return end
@@ -128,7 +111,6 @@ local function play(raw)
 		info.Text = "R6 only"
 		return
 	end
-
 	currentId = id
 	local anim = make("Animation", {AnimationId = "rbxassetid://" .. id})
 	local ok, t = pcall(animator.LoadAnimation, animator, anim)
@@ -140,7 +122,6 @@ local function play(raw)
 	t.Priority, t.Looped = Enum.AnimationPriority.Action, looping
 	t:Play()
 	info.Text = "ID " .. id .. "  |  R6  |  loading name..."
-
 	task.spawn(function()
 		local good, data = pcall(Market.GetProductInfo, Market, tonumber(id))
 		if run == mine and good then
@@ -155,7 +136,6 @@ local function play(raw)
 		end
 	end)
 end
-
 button("PLAY", 400, 48, 84, main, function() play(idBox.Text) end)
 button("STOP", 490, 48, 84, main, stop)
 button("LOOP: OFF", 580, 48, 88, main, function(b)
@@ -163,17 +143,13 @@ button("LOOP: OFF", 580, 48, 88, main, function(b)
 	b.Text = looping and "LOOP: ON" or "LOOP: OFF"
 	if current then current.Looped = looping end
 end)
-
--- log
 local scroll = make("ScrollingFrame", {
 	Position = UDim2.fromOffset(12, 164), Size = UDim2.fromOffset(656, 294),
 	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
 	CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
 }, main)
 make("UIListLayout", {Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder}, scroll)
-
 local entries, byKey, filter, paused, order = {}, {}, "ALL", false, 0
-
 local function matches(e)
 	if filter == "LOCAL" and not e.isLocal then return false end
 	if filter == "OTHERS" and e.isLocal then return false end
@@ -183,7 +159,6 @@ local function applyFilter()
 	for _, e in ipairs(entries) do e.row.Visible = matches(e) end
 end
 search:GetPropertyChangedSignal("Text"):Connect(applyFilter)
-
 local filterButtons = {}
 local function paintFilters()
 	for name, b in pairs(filterButtons) do
@@ -217,19 +192,17 @@ button("CLEAR", 346, 132, 60, main, function()
 	countText.Text = "0 logs"
 end)
 button("COPY ALL", 540, 9, 90, main, function(b)
-	local lines = {"-- NX_"}
+	local lines = {"
 	for _, e in ipairs(entries) do
 		if matches(e) then table.insert(lines, e.label.Text) end
 	end
 	copy(table.concat(lines, "\n\n"), b)
 end)
-
 local function refresh(e)
 	e.label.Text = ("%s\nID: %s  |  by %s\n%s  x%d  [%s]\n%s"):format(
 		names[e.id] or "Animation", e.id:match("%d+") or e.id, creators[e.id] or "?", e.owner, e.count, e.time, e.extra)
 	e.row.Visible = matches(e)
 end
-
 local function addLog(owner, isLocal, id, extra)
 	local key = owner .. "|" .. id
 	local e = byKey[key]
@@ -278,7 +251,6 @@ local function addLog(owner, isLocal, id, extra)
 	e.last, e.extra, e.time = os.clock(), extra, os.date("%H:%M:%S")
 	refresh(e)
 end
-
 local hooked = setmetatable({}, {__mode = "k"})
 local function hook(an)
 	if not an:IsA("Animator") or hooked[an] then return end
@@ -297,8 +269,6 @@ end
 for _, d in ipairs(workspace:GetDescendants()) do hook(d) end
 on(workspace.DescendantAdded, hook)
 on(LP.CharacterAdded, stop)
-
--- drag, hide (RightCtrl), close
 local dragging, from, start
 main.InputBegan:Connect(function(i)
 	if (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch)
