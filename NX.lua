@@ -76,6 +76,7 @@ local function copy(str, btn)
 		setclipboard(str)
 		btn.Text = "OK"
 	elseif str:find("\n") then
+		print(str)
 		btn.Text = "OUTPUT"
 	else
 		idBox.Text = str
@@ -192,7 +193,7 @@ button("CLEAR", 346, 132, 60, main, function()
 	countText.Text = "0 logs"
 end)
 button("COPY ALL", 540, 9, 90, main, function(b)
-	local lines = {"
+	local lines = {}
 	for _, e in ipairs(entries) do
 		if matches(e) then table.insert(lines, e.label.Text) end
 	end
